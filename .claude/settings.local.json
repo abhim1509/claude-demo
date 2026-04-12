@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo log --oneline --first-parent main..dev)",
+      "Bash(git -C /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo diff main..dev --stat)",
+      "Bash(npm audit:*)",
+      "Bash(grep -rn -E \"\\(password|passwd|secret|api[_-]?key|token|private[_-]?key\\)\\\\s*[:=]\\\\s*['\\\\\"][^'\\\\\"\\\\$][^'\\\\\"]{3,}\" /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo/src/)",
+      "Bash(git -C /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo show main:tests/unit/item.controller.test.js)",
+      "Bash(grep -rn -E \"innerHTML|document\\\\.write|dangerouslySetInnerHTML|\\\\$\\\\\\(.*req\\\\.\" /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo/src/)",
+      "Bash(npm test:*)",
+      "Bash(grep -E \"\\\\.\\(env|pem|key|p12|pfx|crt|cer|secret\\)$\")",
+      "Bash(grep -rn -E '\\($where|$regex|$function|mapReduce\\)' /c/Users/shefa/OneDrive/Documents/Abhinav/claude-demo/src/)"
+    ]
+  }
+}

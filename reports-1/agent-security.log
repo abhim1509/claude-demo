@@ -1,0 +1,65 @@
+====================================================================
+AGENT AUDIT LOG — SECURITY
+Run timestamp : 2026-04-11T10:14:56Z
+Branch        : dev  |  Commit: 0cfaa2d
+Status        : FAIL
+====================================================================
+
+ACTION LOG
+--------------------------------------------------------------------
+[AGENT: security] [10:42:00] ACTION: Scan source files for hardcoded secrets, API keys, passwords, tokens
+[AGENT: security] [10:42:00] RESULT: PASS — No hardcoded secrets found
+
+[AGENT: security] [10:42:02] ACTION: Verify .env is gitignored and no real secrets committed
+[AGENT: security] [10:42:02] RESULT: PASS — .env in .gitignore; only .env.example committed
+
+[AGENT: security] [10:42:04] ACTION: Run npm audit
+[AGENT: security] [10:42:04] RESULT: PASS — 0 vulnerabilities
+
+[AGENT: security] [10:42:07] ACTION: Check OWASP A03 NoSQL injection via req.params.id
+[AGENT: security] [10:42:07] RESULT: WARNING — No mongoose.isValidObjectId() pre-check; low risk due to CastError handler
+
+[AGENT: security] [10:42:10] ACTION: Check OWASP A01 broken access control — auth guards on all endpoints
+[AGENT: security] [10:42:10] RESULT: FAIL — All 5 endpoints publicly accessible; zero auth middleware
+
+[AGENT: security] [10:42:12] ACTION: Check OWASP A03 injection via req.body
+[AGENT: security] [10:42:12] RESULT: PASS — Controller destructures only {name,description,quantity}
+
+[AGENT: security] [10:42:14] ACTION: Check OWASP A02 sensitive data exposure in error responses
+[AGENT: security] [10:42:14] RESULT: PASS — Generic messages only; no stack traces leaked
+
+[AGENT: security] [10:42:16] ACTION: Check dangerous code patterns — eval, exec, new Function
+[AGENT: security] [10:42:16] RESULT: PASS — No dangerous patterns found
+
+[AGENT: security] [10:42:17] ACTION: Check OWASP A05 security misconfiguration — helmet, CORS, rate limiting
+[AGENT: security] [10:42:17] RESULT: WARNING — No helmet, no CORS policy, no rate limiting
+
+[AGENT: security] [10:42:19] ACTION: Check input validation and sanitisation
+[AGENT: security] [10:42:19] RESULT: WARNING — No explicit validation layer; string fields not sanitised against XSS
+
+[AGENT: security] [10:42:21] ACTION: Check dependency health
+[AGENT: security] [10:42:21] RESULT: PASS — All 6 packages well-known and actively maintained
+
+--------------------------------------------------------------------
+TOKEN USAGE
+--------------------------------------------------------------------
+[AGENT: security] TOKENS — input: 6,840  output: 1,290  total: 8,130
+
+TIMING
+--------------------------------------------------------------------
+  └─ Scan source files for hardcoded secrets, API keys, 2s
+  └─ Verify .env is gitignored and no real secrets comm 2s
+  └─ Run npm audit                                      3s
+  └─ Check OWASP A03 NoSQL injection via req.params.id  3s
+  └─ Check OWASP A01 broken access control — auth guard 2s
+  └─ Check OWASP A03 injection via req.body             2s
+  └─ Check OWASP A02 sensitive data exposure in error r 2s
+  └─ Check dangerous code patterns — eval, exec, new Fu 1s
+  └─ Check OWASP A05 security misconfiguration — helmet 2s
+  └─ Check input validation and sanitisation            2s
+  └─ Check dependency health                            2s
+  └─ Total elapsed                                      22s
+
+====================================================================
+VERDICT: ✗ FAIL
+====================================================================

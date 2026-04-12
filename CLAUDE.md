@@ -1,5 +1,5 @@
 # CLAUDE.md — Project Intelligence & Workflow Rules
-
+The work which you will be doing will be evaluated by Codex, GPT 5.4, Gemini model.
 
 ## Project overview
 
@@ -98,6 +98,24 @@ Record wall-clock time for the full agent run and each major check:
   └─ <check name>:    <Xs>
   └─ Total elapsed:   <Xs>
 ```
+
+### 4. Individual agent audit log file
+
+After each agent completes, write its full output to its own file in `reports/`:
+
+```
+reports/agent-<name>.log   (e.g. agent-performance.log, agent-security.log, agent-test.log)
+```
+
+Each file must contain, in order:
+1. Header block — agent name, run timestamp, branch, commit, status.
+2. Full action log — every ACTION + RESULT line.
+3. Token usage summary.
+4. Timing breakdown per check + total elapsed.
+5. Final VERDICT line (✓ PASS or ✗ FAIL).
+
+These files are overwritten on each gate run (they represent the latest run only).
+The combined history is preserved in `reports/gate-log.jsonl`.
 
 ---
 
@@ -279,6 +297,73 @@ When all agents pass, verdict line becomes:
 
 ---
 
+## HTML gate report
+
+After every gate run, generate `reports/gate-report.html` from the collected
+agent results. The report must be self-contained (no build step) and open
+directly in a browser.
+
+### Required sections
+
+1. **Header** — branch name, short commit SHA, overall verdict badge (BLOCKED / CLEAR).
+2. **Meta strip** — timestamp, wall-clock time, total tokens, unit test count,
+   auth/security test count (shown separately if failing), overall pass ratio.
+3. **Agent status cards** — one card per agent (Performance / Security / Tests)
+   showing PASS or FAIL, elapsed time, and token total.
+4. **Charts** (use Chart.js from CDN — `https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js`):
+   - Donut — overall PASS / WARNING / FAIL counts across all agent actions.
+   - Bar — total token usage per agent.
+   - Bar — elapsed time per agent.
+   - Stacked bar — PASS / WARNING / FAIL breakdown per agent.
+   - Stacked bar — input vs output token split per agent.
+5. **Token breakdown table** — per-agent input / output / total, plus grand total row.
+6. **Full action log table** — every action from every agent with colour-coded
+   PASS / WARNING / FAIL tags. Columns: Agent · Time · Action · Result.
+
+### Correlation rule (mandatory)
+
+Security failures and test failures must be consistent:
+
+- If the security agent reports a FAIL for a missing control (e.g. no auth
+  middleware), there **must** be a corresponding failing test that proves the
+  gap (e.g. `tests/unit/auth.security.test.js` asserting endpoints return 401).
+- The meta strip must show unit tests and security/auth tests **separately**
+  so the reader can immediately see which suite is failing.
+- The Tests agent card must show FAIL if any test in any suite is red —
+  never show PASS when failures exist.
+
+### Generation steps
+
+After agents complete and `reports/gate-log.jsonl` has been updated:
+
+1. Read `reports/gate-log.json` (the pretty-printed version) for the data source.
+2. Embed the JSON inline in the `<script>` block — no external fetch required.
+3. Write the file to `reports/gate-report.html`.
+4. Use a dark theme (`background: #0f1117`) with colour tokens:
+   - PASS  → `#22c55e`
+   - WARNING → `#f59e0b`
+   - FAIL  → `#ef4444`
+   - Performance agent → `#60a5fa`
+   - Security agent    → `#c084fc`
+   - Test agent        → `#34d399`
+
+### Report files
+
+```
+reports/
+  gate-log.jsonl          ← append-only audit trail (gitignored)
+  gate-log.json           ← pretty-printed version of latest run (gitignored)
+  gate-report.html        ← generated HTML report (gitignored)
+  agent-performance.log   ← individual audit log for performance agent (gitignored)
+  agent-security.log      ← individual audit log for security agent (gitignored)
+  agent-test.log          ← individual audit log for test agent (gitignored)
+  dev-audit.log           ← append-only log of all dev fixes and changes (gitignored)
+```
+
+All files are gitignored (local audit trail only).
+
+---
+
 ## Log file persistence
 
 After every gate run, append the full report to `reports/gate-log.jsonl`
@@ -336,6 +421,54 @@ Add it to `.gitignore` if not already present.
 
 ---
 
+## Development audit log
+
+Every fix, feature, or structural change Claude Code makes must be recorded in
+`reports/dev-audit.log` — an append-only, human-readable log of all development
+activity across all sessions.
+
+### When to write an entry
+
+Write one entry per logical task (not per file edit). Trigger points:
+- A bug is fixed.
+- A new feature or file is created.
+- Code is refactored or deleted.
+- A test is added or updated.
+- A config, report, or documentation file is changed.
+- A dependency is added or removed.
+
+### Entry format
+
+```
+────────────────────────────────────────────────────────────────────
+[DEV AUDIT] YYYY-MM-DDTHH:MM:SSZ
+Type    : feat | fix | refactor | test | chore | security | perf | docs
+Summary : <one-line description of what was done>
+Branch  : <branch-name>
+────────────────────────────────────────────────────────────────────
+Files changed:
+  + <path>   ← created
+  ~ <path>   ← modified
+  - <path>   ← deleted
+
+Why:
+  <reason the change was made — user request, bug found, agent finding, etc.>
+
+Result:
+  <outcome — tests pass, issue resolved, coverage improved, etc.>
+────────────────────────────────────────────────────────────────────
+```
+
+### Rules
+
+- **Append only** — never edit or delete past entries.
+- One entry per logical task. Multiple file edits for the same task = one entry.
+- The `Why` field must reference the trigger: user request, pre-push gate finding,
+  security agent FAIL, test failure, etc.
+- `reports/dev-audit.log` is gitignored (local trail only).
+
+---
+
 ## Permissions Claude Code may use without asking
 
 - Read any file in the repo.
@@ -363,7 +496,13 @@ tests/        Unit and integration tests
   e2e/
 scripts/      Dev tooling and CI scripts
 reports/      Generated reports (gitignored)
-  gate-log.jsonl   ← full audit trail of every pre-push run
+  gate-log.jsonl        ← append-only audit trail of every pre-push run
+  gate-log.json         ← pretty-printed latest run (for HTML generation)
+  gate-report.html      ← human-readable HTML report with charts
+  agent-performance.log ← individual audit log for performance agent
+  agent-security.log    ← individual audit log for security agent
+  agent-test.log        ← individual audit log for test agent
+  dev-audit.log         ← append-only log of all dev fixes and changes
 docs/         Documentation
 .env.example  Template for required env vars (never commit .env)
 ```

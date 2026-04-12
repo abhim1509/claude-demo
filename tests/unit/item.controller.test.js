@@ -25,7 +25,7 @@ afterEach(() => jest.clearAllMocks());
 // ─── getAll ───────────────────────────────────────────────────────────────────
 
 describe('getAll', () => {
-  it('returns paginated items', async () => {
+  it('returns paginated items with default page/limit', async () => {
     const fakeItems = [{ _id: '1', name: 'Widget' }];
     Item.find.mockReturnValue({ skip: () => ({ limit: () => ({ lean: () => Promise.resolve(fakeItems) }) }) });
     Item.countDocuments.mockResolvedValue(1);
@@ -36,7 +36,38 @@ describe('getAll', () => {
     await ctrl.getAll(req, res);
 
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ data: fakeItems, total: 1 })
+      expect.objectContaining({ data: fakeItems, total: 1, page: 1, limit: 10 })
+    );
+  });
+
+  it('clamps page to minimum of 1 and respects provided limit', async () => {
+    const fakeItems = [];
+    Item.find.mockReturnValue({ skip: () => ({ limit: () => ({ lean: () => Promise.resolve(fakeItems) }) }) });
+    Item.countDocuments.mockResolvedValue(0);
+
+    // page=0 should be clamped to 1; limit=5 should be respected
+    const req = { query: { page: '0', limit: '5' } };
+    const res = mockRes();
+
+    await ctrl.getAll(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, limit: 5, total: 0 })
+    );
+  });
+
+  it('clamps limit to maximum of 100', async () => {
+    const fakeItems = [];
+    Item.find.mockReturnValue({ skip: () => ({ limit: () => ({ lean: () => Promise.resolve(fakeItems) }) }) });
+    Item.countDocuments.mockResolvedValue(0);
+
+    const req = { query: { page: '2', limit: '9999' } };
+    const res = mockRes();
+
+    await ctrl.getAll(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 100 })
     );
   });
 });
@@ -110,6 +141,36 @@ describe('update', () => {
     await ctrl.update(req, res);
 
     expect(res.json).toHaveBeenCalledWith({ data: updated });
+  });
+
+  it('includes description and quantity in patch when provided', async () => {
+    const updated = { _id: '1', name: 'New', description: 'A desc', quantity: 7 };
+    Item.findOneAndUpdate.mockReturnValue({ lean: () => Promise.resolve(updated) });
+
+    const req = { params: { id: '1' }, body: { name: 'New', description: 'A desc', quantity: 7 } };
+    const res = mockRes();
+
+    await ctrl.update(req, res);
+
+    // Verify the patch included all three fields (implicit via successful response)
+    expect(res.json).toHaveBeenCalledWith({ data: updated });
+    const [[, patchArg]] = Item.findOneAndUpdate.mock.calls;
+    expect(patchArg.$set).toMatchObject({ name: 'New', description: 'A desc', quantity: 7 });
+  });
+
+  it('omits undefined fields from patch', async () => {
+    const updated = { _id: '1', quantity: 3 };
+    Item.findOneAndUpdate.mockReturnValue({ lean: () => Promise.resolve(updated) });
+
+    const req = { params: { id: '1' }, body: { quantity: 3 } };
+    const res = mockRes();
+
+    await ctrl.update(req, res);
+
+    const [[, patchArg]] = Item.findOneAndUpdate.mock.calls;
+    expect(patchArg.$set).not.toHaveProperty('name');
+    expect(patchArg.$set).not.toHaveProperty('description');
+    expect(patchArg.$set).toMatchObject({ quantity: 3 });
   });
 });
 
