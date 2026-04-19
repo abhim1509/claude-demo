@@ -41,6 +41,29 @@ Primary branch: main
 
 ---
 
+## Timestamps — mandatory rule
+
+All timestamps in every log, report, audit entry, and JSON file must come from
+the **local system clock** (IST). Never use agent-generated timestamps or UTC.
+
+### How to capture
+
+```bash
+# Before launching agents — capture start time and epoch
+START_TS=$(date +"%Y-%m-%d %H:%M:%S IST")
+START_S=$(date +%s)
+
+# After all agents return — capture end time and wall clock
+END_TS=$(date +"%Y-%m-%d %H:%M:%S IST")
+WALL=$(( $(date +%s) - START_S ))
+```
+
+- Inject `START_TS` into each agent prompt so action logs use a consistent base time.
+- Use `END_TS` and `WALL` when writing gate-report.html and dev-audit.log.
+- Never use `date -u` or any UTC/Z-suffix format.
+
+---
+
 ## Pre-push gate — run all three agents in parallel
 
 Before every `git push`, launch three subagents concurrently. All three must pass.
@@ -50,7 +73,7 @@ If any agent fails, fix the issues and re-run that agent before pushing.
 ### How to invoke
 
 ```
-Run the pre-push gate: launch three subagents in parallel —
+Run the pre-push gate: capture system timestamp, launch three subagents in parallel —
 performance, security, and test — then aggregate results,
 including full action logs, token counts, and elapsed time per agent.
 ```
@@ -63,21 +86,22 @@ Every agent must capture and report the following at the end of its run.
 
 ### 1. Action log
 
-Each discrete step the agent takes must be recorded in order:
+Each discrete step the agent takes must be recorded in order.
+Timestamps must use the system IST time injected into the agent prompt — not agent-generated clocks.
 
 ```
-[AGENT: <name>] [HH:MM:SS] ACTION: <what was done>
-[AGENT: <name>] [HH:MM:SS] RESULT: <PASS | FAIL | WARNING> — <detail>
+[AGENT: <name>] [HH:MM:SS IST] ACTION: <what was done>
+[AGENT: <name>] [HH:MM:SS IST] RESULT: <PASS | FAIL | WARNING> — <detail>
 ```
 
 Example:
 ```
-[AGENT: security] [10:42:03] ACTION: Run npm audit
-[AGENT: security] [10:42:06] RESULT: PASS — 0 high, 0 critical advisories
-[AGENT: security] [10:42:06] ACTION: Scan for hardcoded secrets via gitleaks
-[AGENT: security] [10:42:08] RESULT: PASS — no secrets detected
-[AGENT: security] [10:42:08] ACTION: Check OWASP Top 10 patterns in src/
-[AGENT: security] [10:42:11] RESULT: WARNING — possible SQL injection in src/db/query.js:34
+[AGENT: security] [10:42:03 IST] ACTION: Run npm audit
+[AGENT: security] [10:42:06 IST] RESULT: PASS — 0 high, 0 critical advisories
+[AGENT: security] [10:42:06 IST] ACTION: Scan for hardcoded secrets via gitleaks
+[AGENT: security] [10:42:08 IST] RESULT: PASS — no secrets detected
+[AGENT: security] [10:42:08 IST] ACTION: Check OWASP Top 10 patterns in src/
+[AGENT: security] [10:42:11 IST] RESULT: WARNING — possible SQL injection in src/db/query.js:34
 ```
 
 ### 2. Token usage
@@ -115,7 +139,6 @@ Each file must contain, in order:
 5. Final VERDICT line (✓ PASS or ✗ FAIL).
 
 These files are overwritten on each gate run (they represent the latest run only).
-The combined history is preserved in `reports/gate-log.jsonl`.
 
 ---
 
@@ -311,11 +334,9 @@ directly in a browser.
 3. **Agent status cards** — one card per agent (Performance / Security / Tests)
    showing PASS or FAIL, elapsed time, and token total.
 4. **Charts** (use Chart.js from CDN — `https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js`):
-   - Donut — overall PASS / WARNING / FAIL counts across all agent actions.
    - Bar — total token usage per agent.
    - Bar — elapsed time per agent.
    - Stacked bar — PASS / WARNING / FAIL breakdown per agent.
-   - Stacked bar — input vs output token split per agent.
 5. **Token breakdown table** — per-agent input / output / total, plus grand total row.
 6. **Full action log table** — every action from every agent with colour-coded
    PASS / WARNING / FAIL tags. Columns: Agent · Time · Action · Result.
@@ -334,12 +355,14 @@ Security failures and test failures must be consistent:
 
 ### Generation steps
 
-After agents complete and `reports/gate-log.jsonl` has been updated:
+`reports/gate-report.html` **must be regenerated on every gate run**. Never leave a stale
+HTML report from a previous run.
 
-1. Read `reports/gate-log.json` (the pretty-printed version) for the data source.
-2. Embed the JSON inline in the `<script>` block — no external fetch required.
+1. Use the aggregated agent results from the current run as the data source.
+2. Embed the run data inline in the `<script>` block — no external fetch required.
 3. Write the file to `reports/gate-report.html`.
-4. Use a dark theme (`background: #0f1117`) with colour tokens:
+4. Verify the HTML contains the current run's IST timestamp before moving on.
+5. Use a dark theme (`background: #0f1117`) with colour tokens:
    - PASS  → `#22c55e`
    - WARNING → `#f59e0b`
    - FAIL  → `#ef4444`
@@ -351,8 +374,6 @@ After agents complete and `reports/gate-log.jsonl` has been updated:
 
 ```
 reports/
-  gate-log.jsonl          ← append-only audit trail (gitignored)
-  gate-log.json           ← pretty-printed version of latest run (gitignored)
   gate-report.html        ← generated HTML report (gitignored)
   agent-performance.log   ← individual audit log for performance agent (gitignored)
   agent-security.log      ← individual audit log for security agent (gitignored)
@@ -361,63 +382,6 @@ reports/
 ```
 
 All files are gitignored (local audit trail only).
-
----
-
-## Log file persistence
-
-After every gate run, append the full report to `reports/gate-log.jsonl`
-in newline-delimited JSON so runs can be queried and compared over time.
-
-Each line must follow this schema:
-```json
-{
-  "timestamp": "2025-04-11T10:42:31Z",
-  "branch": "feature/auth-fix",
-  "commit": "a3f91bc",
-  "verdict": "BLOCKED",
-  "wall_clock_seconds": 26,
-  "total_tokens": { "input": 13820, "output": 2792, "total": 16612 },
-  "agents": {
-    "performance": {
-      "status": "pass",
-      "elapsed_seconds": 22,
-      "tokens": { "input": 4210, "output": 892, "total": 5102 },
-      "actions": [
-        { "time": "10:42:03", "action": "Analyze endpoint latency profiles", "result": "PASS" },
-        { "time": "10:42:06", "action": "Scan for nested loops", "result": "WARNING — src/utils/sort.js:88" },
-        { "time": "10:42:11", "action": "Run autocannon load test", "result": "PASS — 1200 RPS" },
-        { "time": "10:42:20", "action": "Check cyclomatic complexity", "result": "PASS" }
-      ]
-    },
-    "security": {
-      "status": "fail",
-      "elapsed_seconds": 22,
-      "tokens": { "input": 5630, "output": 1140, "total": 6770 },
-      "actions": [
-        { "time": "10:42:03", "action": "Run gitleaks secret scan", "result": "PASS" },
-        { "time": "10:42:07", "action": "Run npm audit", "result": "PASS" },
-        { "time": "10:42:13", "action": "Check OWASP Top 10", "result": "FAIL — src/db/query.js:34" },
-        { "time": "10:42:19", "action": "Verify auth guards", "result": "PASS" }
-      ]
-    },
-    "test": {
-      "status": "pass",
-      "elapsed_seconds": 26,
-      "tokens": { "input": 3980, "output": 760, "total": 4740 },
-      "actions": [
-        { "time": "10:42:03", "action": "Run full Jest suite", "result": "PASS — 142/142" },
-        { "time": "10:42:11", "action": "Generate coverage report", "result": "PASS — 84%" },
-        { "time": "10:42:14", "action": "Check for deleted tests", "result": "PASS" },
-        { "time": "10:42:15", "action": "Run integration tests", "result": "PASS — 18/18" }
-      ]
-    }
-  }
-}
-```
-
-`reports/gate-log.jsonl` must be **gitignored** (local audit trail only).
-Add it to `.gitignore` if not already present.
 
 ---
 
@@ -441,7 +405,7 @@ Write one entry per logical task (not per file edit). Trigger points:
 
 ```
 ────────────────────────────────────────────────────────────────────
-[DEV AUDIT] YYYY-MM-DDTHH:MM:SSZ
+[DEV AUDIT] YYYY-MM-DD HH:MM:SS IST
 Type    : feat | fix | refactor | test | chore | security | perf | docs
 Summary : <one-line description of what was done>
 Branch  : <branch-name>
@@ -496,8 +460,6 @@ tests/        Unit and integration tests
   e2e/
 scripts/      Dev tooling and CI scripts
 reports/      Generated reports (gitignored)
-  gate-log.jsonl        ← append-only audit trail of every pre-push run
-  gate-log.json         ← pretty-printed latest run (for HTML generation)
   gate-report.html      ← human-readable HTML report with charts
   agent-performance.log ← individual audit log for performance agent
   agent-security.log    ← individual audit log for security agent
