@@ -29,7 +29,7 @@ function makeLimiter(max, keyGenerator) {
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator,
-    handler: (_req, res) => res.status(429).json({ message: 'Too many requests' }),
+    handler: (_req, res) => res.status(429).json({ success: false, statusCode: 429, error: 'Too many requests' }),
   });
 }
 
@@ -56,7 +56,7 @@ describe('rate limiter — 429 on breach', () => {
     await request(app).get('/test');
     const res = await request(app).get('/test');
     expect(res.status).toBe(429);
-    expect(res.body).toEqual({ message: 'Too many requests' });
+    expect(res.body).toEqual({ success: false, statusCode: 429, error: 'Too many requests' });
   });
 
   it('sets RateLimit-Limit standard header', async () => {
@@ -82,7 +82,7 @@ describe('write limiter — stricter limit on mutations', () => {
     await request(app).get('/test');
     const res = await request(app).get('/test');
     expect(res.status).toBe(429);
-    expect(res.body).toEqual({ message: 'Too many requests' });
+    expect(res.body).toEqual({ success: false, statusCode: 429, error: 'Too many requests' });
   });
 });
 
@@ -100,7 +100,7 @@ describe('keyGenerator strategy', () => {
         seen.add(key);
         return key;
       },
-      handler: (_req, res) => res.status(429).json({ message: 'Too many requests' }),
+      handler: (_req, res) => res.status(429).json({ success: false, statusCode: 429, error: 'Too many requests' }),
     });
     const app = buildApp(limiter);
     await request(app).get('/test').set('Authorization', 'Bearer abc123');
@@ -119,7 +119,7 @@ describe('keyGenerator strategy', () => {
         seen.add(typeof key === 'string' ? key : String(key));
         return key;
       },
-      handler: (_req, res) => res.status(429).json({ message: 'Too many requests' }),
+      handler: (_req, res) => res.status(429).json({ success: false, statusCode: 429, error: 'Too many requests' }),
     });
     const app = buildApp(limiter);
     await request(app).get('/test');

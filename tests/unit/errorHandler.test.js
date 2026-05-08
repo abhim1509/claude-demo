@@ -39,7 +39,7 @@ describe('errorHandler — ValidationError (422)', () => {
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: 'Validation failed', details: expect.any(Array) })
+      expect.objectContaining({ success: false, statusCode: 422, error: 'Validation failed', details: expect.any(Array) })
     );
   });
 });
@@ -53,7 +53,7 @@ describe('errorHandler — duplicate key (409)', () => {
     errorHandler(err, {}, res, noop);
 
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith({ error: 'Duplicate key conflict' });
+    expect(res.json).toHaveBeenCalledWith({ success: false, statusCode: 409, error: 'Duplicate key conflict' });
   });
 });
 
@@ -66,7 +66,7 @@ describe('errorHandler — CastError / invalid ObjectId (400)', () => {
     errorHandler(err, {}, res, noop);
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: 'Invalid id format' });
+    expect(res.json).toHaveBeenCalledWith({ success: false, statusCode: 400, error: 'Invalid id format' });
   });
 });
 
@@ -78,6 +78,6 @@ describe('errorHandler — generic error (500)', () => {
     errorHandler(err, {}, res, noop);
 
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
+    expect(res.json).toHaveBeenCalledWith({ success: false, statusCode: 500, error: 'Internal server error' });
   });
 });

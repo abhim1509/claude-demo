@@ -2,6 +2,7 @@
 
 const Item = require('../models/item.model');
 const logger = require('../utils/logger');
+const errorResponse = require('../utils/errorResponse');
 
 /**
  * Return a paginated list of active items.
@@ -32,7 +33,7 @@ async function getAll(req, res) {
 async function getOne(req, res) {
   const item = await Item.findOne({ _id: req.params.id, isActive: true }).lean();
   if (!item) {
-    return res.status(404).json({ error: 'Item not found' });
+    return errorResponse(res, 404, 'Item not found');
   }
   res.json({ data: item });
 }
@@ -74,7 +75,7 @@ async function update(req, res) {
   ).lean();
 
   if (!item) {
-    return res.status(404).json({ error: 'Item not found' });
+    return errorResponse(res, 404, 'Item not found');
   }
 
   logger.info(`Item updated: ${item._id}`);
@@ -96,7 +97,7 @@ async function remove(req, res) {
   );
 
   if (!item) {
-    return res.status(404).json({ error: 'Item not found' });
+    return errorResponse(res, 404, 'Item not found');
   }
 
   logger.info(`Item soft-deleted: ${item._id}`);

@@ -1,14 +1,13 @@
 'use strict';
 
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const errorResponse = require('../utils/errorResponse');
 
 /**
  * Builds a rate limit handler that returns a consistent 429 JSON response.
  * @param {string} scope - Label for the limiter (used in error message context)
  */
-const makeHandler = (scope) => (req, res) => {
-  res.status(429).json({ message: 'Too many requests' });
-};
+const makeHandler = (_scope) => (_req, res) => errorResponse(res, 429, 'Too many requests');
 
 /**
  * Key generator: uses Authorization token if present, falls back to IP.

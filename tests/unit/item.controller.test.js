@@ -84,7 +84,7 @@ describe('getOne', () => {
     await ctrl.getOne(req, res);
 
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({ error: 'Item not found' });
+    expect(res.json).toHaveBeenCalledWith({ success: false, statusCode: 404, error: 'Item not found' });
   });
 
   it('returns the item when found', async () => {
