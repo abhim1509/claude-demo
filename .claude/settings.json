@@ -5,6 +5,13 @@
         "type": "command",
         "command": "powershell -ExecutionPolicy Bypass -File \".claude\\hooks\\auto-ticket.ps1\""
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__jira__jira_post",
+        "type": "command",
+        "command": "powershell -ExecutionPolicy Bypass -File \".claude\\hooks\\jira-post-ticket-stop.ps1\""
+      }
     ]
   }
 }
