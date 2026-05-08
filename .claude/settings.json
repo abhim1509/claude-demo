@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "type": "command",
+        "command": "powershell -ExecutionPolicy Bypass -File \".claude\\hooks\\auto-ticket.ps1\""
+      }
+    ]
+  }
+}
