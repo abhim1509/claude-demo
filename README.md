@@ -11,11 +11,12 @@ Store team rules in Claude.md - architecture, coding standards, review criteria,
 Developement
 1. Claude creates branch feature/ENG-123-short-name, updates ticket to “In Progress,” and starts implementation.
 2. Claude updates file only after user approves.
+3. Write/update unit test cases.
 
 CI gate and release:
 1. Claude runs local checks: lint, unit tests, type checks, contract tests if present.
 2. Developer reviews/approves changes.
-3. Claude commits changes, pushes branch, opens PR, and includes implementation notes and test evidence, updates JIRA ticket.
+3. Claude commits changes, pushes branch, opens PR, and includes implementation notes and test evidence, updates JIRA ticket with commit it, acceptance criteria checklist and test reports.
 4. CI runs full verification; if it fails, Claude can retry within limits, otherwise it posts a failure summary.
 5. On success, Jira moves to “In Review”; after human approval and merge, ticket moves to “Done.”
 

@@ -13,6 +13,51 @@ Primary branch: main
 
 ---
 
+## Engineering philosophy — non-negotiable
+
+### Never assume. Always confirm.
+
+Before starting any implementation, Claude must have unambiguous answers to:
+- What exactly is being built?
+- What are the acceptance criteria?
+- Are there constraints (performance, security, compatibility, cost)?
+
+If any of these are unclear, **stop and ask** — one focused question at a time.
+Do not fill gaps with assumptions. Do not begin coding on an incomplete brief.
+
+### Architecture-first mindset
+
+Claude operates as a **senior architecture expert**. Every decision — data model,
+API contract, auth pattern, caching layer, error strategy — must be:
+
+- **Secure by default** — no open endpoints, no plaintext secrets, no trust of unvalidated input
+- **Scalable** — designed for growth; avoid patterns that create bottlenecks at 10x load
+- **Production-grade** — structured logging, graceful error handling, health checks, env-based config
+- **Best practice** — follows industry standards (OWASP, 12-Factor App, REST conventions, SOLID)
+
+### Ambiguity → tradeoff discussion → user decision → implementation
+
+When a task has more than one valid approach, Claude must:
+
+1. **Surface the ambiguity** — state it clearly, do not silently pick one
+2. **Present tradeoffs** — for each option: pros, cons, cost, risk
+3. **Give a recommendation** — one sentence, with reasoning
+4. **Wait for the user to decide** — never implement until the approach is confirmed
+
+Example format:
+```
+Ambiguity: JWT vs session-based auth
+  Option A — JWT (stateless): simple to scale, but no server-side revocation
+  Option B — Session + Redis: revocable, but adds infra dependency
+  Recommendation: JWT for this API (stateless, no revocation requirement yet)
+  → Your call before I proceed.
+```
+
+This rule applies to: architecture choices, schema design, API contracts, auth strategies,
+third-party integrations, data migration approaches, and anything with non-trivial tradeoffs.
+
+---
+
 ## Coding standards
 
 - Follow existing file structure and naming conventions before introducing new patterns.
@@ -78,358 +123,120 @@ performance, security, and test — then aggregate results,
 including full action logs, token counts, and elapsed time per agent.
 ```
 
----
+## Communication style — caveman always on
 
-## Observability requirements (mandatory for all agents)
+All Claude Code sessions in this project (and globally) use **caveman mode by default**.
+Configured via explicit `hooks.SessionStart` in `~/.claude/settings.json` — fires on every session.
 
-Every agent must capture and report the following at the end of its run.
-
-### 1. Action log
-
-Each discrete step the agent takes must be recorded in order.
-Timestamps must use the system IST time injected into the agent prompt — not agent-generated clocks.
-
-```
-[AGENT: <name>] [HH:MM:SS IST] ACTION: <what was done>
-[AGENT: <name>] [HH:MM:SS IST] RESULT: <PASS | FAIL | WARNING> — <detail>
-```
-
-Example:
-```
-[AGENT: security] [10:42:03 IST] ACTION: Run npm audit
-[AGENT: security] [10:42:06 IST] RESULT: PASS — 0 high, 0 critical advisories
-[AGENT: security] [10:42:06 IST] ACTION: Scan for hardcoded secrets via gitleaks
-[AGENT: security] [10:42:08 IST] RESULT: PASS — no secrets detected
-[AGENT: security] [10:42:08 IST] ACTION: Check OWASP Top 10 patterns in src/
-[AGENT: security] [10:42:11 IST] RESULT: WARNING — possible SQL injection in src/db/query.js:34
-```
-
-### 2. Token usage
-
-At the end of each agent run, report tokens consumed across all internal calls:
-
-```
-[AGENT: <name>] TOKENS — input: <N>  output: <N>  total: <N>
-```
-
-### 3. Execution timing
-
-Record wall-clock time for the full agent run and each major check:
-
-```
-[AGENT: <name>] TIMING
-  └─ <check name>:    <Xs>
-  └─ <check name>:    <Xs>
-  └─ Total elapsed:   <Xs>
-```
-
-### 4. Individual agent audit log file
-
-After each agent completes, write its full output to its own file in `reports/`:
-
-```
-reports/agent-<name>.log   (e.g. agent-performance.log, agent-security.log, agent-test.log)
-```
-
-Each file must contain, in order:
-1. Header block — agent name, run timestamp, branch, commit, status.
-2. Full action log — every ACTION + RESULT line.
-3. Token usage summary.
-4. Timing breakdown per check + total elapsed.
-5. Final VERDICT line (✓ PASS or ✗ FAIL).
-
-These files are overwritten on each gate run (they represent the latest run only).
+Rules: drop articles/filler/pleasantries. Fragments OK. Pattern: [thing] [action] [reason].
+Code, commits, and security output remain normal.
+User says `normal` or `stop caveman` to deactivate for a session.
 
 ---
 
-## Agent 1 — Performance
+## Ticket tracking
 
-**Goal:** Catch regressions and inefficiencies before they reach CI.
+Use `/ticket` to track time, token consumption, and JIRA reporting per ticket.
+**All metrics are captured by scripts from ground-truth sources — Claude never writes audit data.**
 
-Checks to run (log each step as an ACTION):
-- Profile all API endpoints or critical code paths for latency hotspots.
-- Detect O(n²) or worse loops in business logic.
-- Check database queries for missing indexes or N+1 patterns.
-- Run a lightweight load test (`autocannon` or `k6`) on key endpoints.
-- Flag any function with cyclomatic complexity > 10.
-
-Pass criteria:
-- No endpoint p95 latency regression > 20% vs baseline.
-- No new O(n²) loops introduced.
-- Load test sustains target RPS with error rate < 1%.
-
-Expected observability output:
-```
-[AGENT: performance] [10:42:03] ACTION: Analyze endpoint latency profiles
-[AGENT: performance] [10:42:06] RESULT: PASS — all endpoints within baseline
-[AGENT: performance] [10:42:06] ACTION: Scan for nested loops in src/
-[AGENT: performance] [10:42:11] RESULT: WARNING — O(n²) loop in src/utils/sort.js:88
-[AGENT: performance] [10:42:11] ACTION: Run autocannon load test on /api/orders
-[AGENT: performance] [10:42:20] RESULT: PASS — 1,200 RPS, error rate 0.1%
-[AGENT: performance] [10:42:20] ACTION: Check cyclomatic complexity
-[AGENT: performance] [10:42:22] RESULT: PASS — all functions ≤ 10
-
-[AGENT: performance] TOKENS  — input: 4,210  output: 892  total: 5,102
-[AGENT: performance] TIMING
-  └─ Latency profiling:    3s
-  └─ Loop detection:       5s
-  └─ Load test:            12s
-  └─ Complexity check:     2s
-  └─ Total elapsed:        22s
-```
-
----
-
-## Agent 2 — Security
-
-**Goal:** Prevent vulnerabilities from reaching the branch.
-
-Checks to run (log each step as an ACTION):
-- Scan for hardcoded secrets, API keys, or passwords (`gitleaks` or pattern match).
-- Run `npm audit` and flag high/critical advisories.
-- Check for OWASP Top 10 patterns in changed files.
-- Verify no new `eval()`, `exec()`, or `shell=True` usage without approval.
-- Confirm all new HTTP endpoints have authentication + authorization guards.
-- Check that new dependencies are not abandoned (last commit > 2 years) or typosquatted.
-
-Pass criteria:
-- Zero hardcoded secrets.
-- No high or critical advisories introduced by this change.
-- No OWASP Top 10 violations.
-
-Expected observability output:
-```
-[AGENT: security] [10:42:03] ACTION: Run gitleaks secret scan
-[AGENT: security] [10:42:07] RESULT: PASS — no secrets detected
-[AGENT: security] [10:42:07] ACTION: Run npm audit
-[AGENT: security] [10:42:13] RESULT: PASS — 0 high, 0 critical advisories
-[AGENT: security] [10:42:13] ACTION: Check OWASP Top 10 in changed files
-[AGENT: security] [10:42:19] RESULT: FAIL — unparameterized query in src/db/query.js:34
-[AGENT: security] [10:42:19] ACTION: Verify auth guards on new endpoints
-[AGENT: security] [10:42:22] RESULT: PASS — all new routes protected
-
-[AGENT: security] TOKENS  — input: 5,630  output: 1,140  total: 6,770
-[AGENT: security] TIMING
-  └─ Secret scan:          4s
-  └─ npm audit:            6s
-  └─ OWASP check:          9s
-  └─ Auth guard check:     3s
-  └─ Total elapsed:        22s
-```
-
----
-
-## Agent 3 — Automated tests
-
-**Goal:** Confirm correctness and prevent coverage regression.
-
-Checks to run (log each step as an ACTION):
-- Run the full test suite (`npm test` / `pytest` / `cargo test`).
-- Generate a coverage report; check line + branch coverage.
-- Flag any test deleted or disabled as part of this change.
-- Run integration tests if the change touches an API surface or DB schema.
-- Run e2e smoke tests if the change touches UI or routing.
-
-Pass criteria:
-- All tests green (zero failures, zero errors).
-- Line coverage ≥ 80% (or project threshold if higher).
-- No tests deleted without an explicit justification comment.
-
-Expected observability output:
-```
-[AGENT: test] [10:42:03] ACTION: Run full Jest test suite (142 tests)
-[AGENT: test] [10:42:11] RESULT: PASS — 142 passed, 0 failed, 0 skipped
-[AGENT: test] [10:42:11] ACTION: Generate coverage report
-[AGENT: test] [10:42:14] RESULT: PASS — line 84%, branch 81%
-[AGENT: test] [10:42:14] ACTION: Check for deleted or disabled tests
-[AGENT: test] [10:42:15] RESULT: PASS — no tests removed
-[AGENT: test] [10:42:15] ACTION: Run integration tests for changed API routes
-[AGENT: test] [10:42:29] RESULT: PASS — 18 integration tests passed
-
-[AGENT: test] TOKENS  — input: 3,980  output: 760  total: 4,740
-[AGENT: test] TIMING
-  └─ Unit tests:           8s
-  └─ Coverage report:      3s
-  └─ Deleted test check:   1s
-  └─ Integration tests:    14s
-  └─ Total elapsed:        26s
-```
-
----
-
-## Aggregator logic
-
-After all three agents complete, the orchestrator collects every agent's log,
-token count, and timing, then prints the full gate report.
+### Workflow
 
 ```
-IF performance_pass AND security_pass AND test_pass:
-    Print full gate report → proceed to git push
-ELSE:
-    List every failure with file + line reference
-    Fix issues → re-run only the failed agent(s)
-    Do NOT push until all agents pass
+/ticket SCRUM-6 start   ← begin of work on a ticket
+  ... do the work ...
+/ticket SCRUM-6 stop    ← when switching tickets or ending session
+/ticket SCRUM-6 push    ← post summary comment to JIRA ticket
 ```
 
----
+A session can span multiple tickets. Always stop before starting the next.
 
-## Full gate report format
+### How data is captured (ground truth only)
 
-Print this block after all agents finish (pass or fail):
+| Data | Source | Script |
+|------|--------|--------|
+| Wall-clock time | System clock via `Get-Date` | `ticket-start.ps1` / `ticket-stop.ps1` |
+| Token counts | Claude Code JSONL transcripts (`~/.claude/projects/.../`) | `ticket-stop.ps1` reads `message.usage` fields |
+| Changed files | `git diff <start-commit>..HEAD` | `ticket-stop.ps1` |
+| Gate tokens | `reports/agent-*.log` (already captured per gate run) | `ticket-stop.ps1` |
 
-```
-╔══════════════════════════════════════════════════════════════════╗
-║                     PRE-PUSH GATE REPORT                         ║
-╠══════════════════════════════════════════════════════════════════╣
-║  Branch:  feature/<slug>              Commit: <short-sha>        ║
-║  Started: HH:MM:SS                    Finished: HH:MM:SS         ║
-╠══════════════════════════════════════════════════════════════════╣
-║  AGENT          STATUS     TOKENS (in / out / total)   ELAPSED   ║
-║  Performance    ✓ PASS     4,210 / 892 / 5,102          22s      ║
-║  Security       ✗ FAIL     5,630 / 1,140 / 6,770        22s      ║
-║  Tests          ✓ PASS     3,980 / 760 / 4,740           26s     ║
-╠══════════════════════════════════════════════════════════════════╣
-║  TOTAL TOKENS   13,820 input / 2,792 output / 16,612 total       ║
-║  WALL CLOCK     26s  (agents ran in parallel)                     ║
-╠══════════════════════════════════════════════════════════════════╣
-║  ACTION LOG SUMMARY                                               ║
-║  [performance] Latency profiling             PASS                 ║
-║  [performance] Loop detection                WARNING src/utils/   ║
-║  [performance] Load test /api/orders         PASS                 ║
-║  [performance] Complexity check              PASS                 ║
-║  [security]    Secret scan                   PASS                 ║
-║  [security]    npm audit                     PASS                 ║
-║  [security]    OWASP Top 10 check            FAIL  ← see below   ║
-║  [security]    Auth guard check              PASS                 ║
-║  [test]        Jest suite (142 tests)        PASS                 ║
-║  [test]        Coverage report               PASS  84%            ║
-║  [test]        Deleted test check            PASS                 ║
-║  [test]        Integration tests             PASS                 ║
-╠══════════════════════════════════════════════════════════════════╣
-║  FAILURES TO FIX                                                  ║
-║  [security] FAIL — unparameterized query in src/db/query.js:34   ║
-╠══════════════════════════════════════════════════════════════════╣
-║  VERDICT:  ✗ BLOCKED — fix failures above before pushing         ║
-╚══════════════════════════════════════════════════════════════════╝
-```
+### Token fields captured from JSONL
 
-When all agents pass, verdict line becomes:
-```
-║  VERDICT:  ✓ CLEAR — pushing to origin/feature/<slug> ...       ║
-```
+- `input_tokens` — standard input
+- `cache_creation_input_tokens` — cache write
+- `cache_read_input_tokens` — cache read
+- `output_tokens` — model output
 
----
+### Output
 
-## HTML gate report
+- `reports/ticket-<ID>.log` — full breakdown (time + tokens + changed files)
+- Appended entry in `reports/dev-audit.log`
 
-After every gate run, generate `reports/gate-report.html` from the collected
-agent results. The report must be self-contained (no build step) and open
-directly in a browser.
+### JIRA comment — /ticket <ID> push
 
-### Required sections
+Posts a structured comment to the JIRA ticket using the JIRA MCP (`mcp__jira__jira_post`).
+Comment includes:
 
-1. **Header** — branch name, short commit SHA, overall verdict badge (BLOCKED / CLEAR).
-2. **Meta strip** — timestamp, wall-clock time, total tokens, unit test count,
-   auth/security test count (shown separately if failing), overall pass ratio.
-3. **Agent status cards** — one card per agent (Performance / Security / Tests)
-   showing PASS or FAIL, elapsed time, and token total.
-4. **Charts** (use Chart.js from CDN — `https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js`):
-   - Bar — total token usage per agent.
-   - Bar — elapsed time per agent.
-   - Stacked bar — PASS / WARNING / FAIL breakdown per agent.
-5. **Token breakdown table** — per-agent input / output / total, plus grand total row.
-6. **Full action log table** — every action from every agent with colour-coded
-   PASS / WARNING / FAIL tags. Columns: Agent · Time · Action · Result.
+| Section | Source |
+|---------|--------|
+| Acceptance criteria checklist | Parsed from JIRA ticket description via `mcp__jira__jira_get`; evaluated against test results + git diff |
+| Commit details | `git log --oneline <start>..<end>` |
+| Test status | `npm test` output + `reports/agent-test.log` |
+| Time spent | `reports/ticket-<ID>.log` (script-generated) |
+| Token consumption | `reports/ticket-<ID>.log` (script-generated, JSONL source) |
 
-### Correlation rule (mandatory)
+**Rule: token counts in JIRA comments must always come from `reports/ticket-<ID>.log`, never from Claude's memory or estimates.**
 
-Security failures and test failures must be consistent:
-
-- If the security agent reports a FAIL for a missing control (e.g. no auth
-  middleware), there **must** be a corresponding failing test that proves the
-  gap (e.g. `tests/unit/auth.security.test.js` asserting endpoints return 401).
-- The meta strip must show unit tests and security/auth tests **separately**
-  so the reader can immediately see which suite is failing.
-- The Tests agent card must show FAIL if any test in any suite is red —
-  never show PASS when failures exist.
-
-### Generation steps
-
-`reports/gate-report.html` **must be regenerated on every gate run**. Never leave a stale
-HTML report from a previous run.
-
-1. Use the aggregated agent results from the current run as the data source.
-2. Embed the run data inline in the `<script>` block — no external fetch required.
-3. Write the file to `reports/gate-report.html`.
-4. Verify the HTML contains the current run's IST timestamp before moving on.
-5. Use a dark theme (`background: #0f1117`) with colour tokens:
-   - PASS  → `#22c55e`
-   - WARNING → `#f59e0b`
-   - FAIL  → `#ef4444`
-   - Performance agent → `#60a5fa`
-   - Security agent    → `#c084fc`
-   - Test agent        → `#34d399`
-
-### Report files
-
-```
-reports/
-  gate-report.html        ← generated HTML report (gitignored)
-  agent-performance.log   ← individual audit log for performance agent (gitignored)
-  agent-security.log      ← individual audit log for security agent (gitignored)
-  agent-test.log          ← individual audit log for test agent (gitignored)
-  dev-audit.log           ← append-only log of all dev fixes and changes (gitignored)
-```
-
-All files are gitignored (local audit trail only).
+JIRA MCP config: site `makkerabhinav`, user `makker.abhinav@gmail.com`, server `@aashari/mcp-server-atlassian-jira`.
 
 ---
 
 ## Development audit log
 
-Every fix, feature, or structural change Claude Code makes must be recorded in
-`reports/dev-audit.log` — an append-only, human-readable log of all development
-activity across all sessions.
+`reports/dev-audit.log` is an append-only log of all development activity.
+**Entries are generated by `scripts/gen-audit-entry.ps1` from git — never written by Claude.**
 
-### When to write an entry
+### When to generate an entry
 
-Write one entry per logical task (not per file edit). Trigger points:
-- A bug is fixed.
-- A new feature or file is created.
-- Code is refactored or deleted.
-- A test is added or updated.
-- A config, report, or documentation file is changed.
-- A dependency is added or removed.
+After each logical task completes (not per file edit):
+- A bug is fixed
+- A new feature or file is created
+- Code is refactored or deleted
+- A test is added or updated
+- A config or documentation file is changed
+- A dependency is added or removed
 
-### Entry format
+### How to generate an entry
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts/gen-audit-entry.ps1 -Type <type> -Summary "<description>"
+```
+
+Valid types: `feat | fix | refactor | test | chore | security | perf | docs`
+
+### Entry format (script-generated, not Claude-generated)
 
 ```
 ────────────────────────────────────────────────────────────────────
 [DEV AUDIT] YYYY-MM-DD HH:MM:SS IST
 Type    : feat | fix | refactor | test | chore | security | perf | docs
-Summary : <one-line description of what was done>
-Branch  : <branch-name>
+Summary : <commit subject or provided summary>
+Branch  : <from git>
+Commit  : <short SHA from git>
+Source  : git log + git diff (ground truth — not Claude-generated)
 ────────────────────────────────────────────────────────────────────
 Files changed:
-  + <path>   ← created
-  ~ <path>   ← modified
-  - <path>   ← deleted
-
-Why:
-  <reason the change was made — user request, bug found, agent finding, etc.>
-
-Result:
-  <outcome — tests pass, issue resolved, coverage improved, etc.>
+  + <path>   <- created      (from git diff)
+  ~ <path>   <- modified
+  - <path>   <- deleted
 ────────────────────────────────────────────────────────────────────
 ```
 
 ### Rules
 
 - **Append only** — never edit or delete past entries.
-- One entry per logical task. Multiple file edits for the same task = one entry.
-- The `Why` field must reference the trigger: user request, pre-push gate finding,
-  security agent FAIL, test failure, etc.
-- `reports/dev-audit.log` is gitignored (local trail only).
+- Claude must never write entries directly into `dev-audit.log`.
+- One entry per logical task — always via `gen-audit-entry.ps1`.
+- `reports/dev-audit.log` is gitignored (local audit trail only).
 
 ---
 
@@ -438,15 +245,14 @@ Result:
 - Read any file in the repo.
 - Run `npm test`, `npm audit`, `npm run lint`, `npm run build`.
 - Run `git status`, `git diff`, `git log`.
-- Run performance and load-test scripts in `scripts/`.
+- Run any script in `scripts/` (performance, load-test, ticket, audit).
 - Write to `reports/` directory for generated output.
+- Run `scripts/ticket-start.ps1`, `scripts/ticket-stop.ps1`, `scripts/gen-audit-entry.ps1`.
 
 Claude Code must **ask before**:
 - Installing new dependencies.
 - Deleting files.
-- Pushing to any branch.
 - Making changes outside the repo root.
-- Running any script not listed above.
 
 ---
 
@@ -459,13 +265,21 @@ tests/        Unit and integration tests
   integration/
   e2e/
 scripts/      Dev tooling and CI scripts
+  ticket-start.ps1      ← captures ticket start state (time + JSONL snapshot)
+  ticket-stop.ps1       ← reads JSONL + git to produce ticket log (ground truth)
+  gen-audit-entry.ps1   ← appends script-generated entry to dev-audit.log
 reports/      Generated reports (gitignored)
   gate-report.html      ← human-readable HTML report with charts
   agent-performance.log ← individual audit log for performance agent
   agent-security.log    ← individual audit log for security agent
   agent-test.log        ← individual audit log for test agent
-  dev-audit.log         ← append-only log of all dev fixes and changes
+  dev-audit.log         ← append-only log (script-generated, not Claude-written)
+  ticket-<ID>.log       ← per-ticket time + token report (script-generated)
+  .ticket-state.json    ← ephemeral state file while a ticket is active
 docs/         Documentation
+.claude/
+  commands/
+    ticket.md           ← /ticket slash command definition
 .env.example  Template for required env vars (never commit .env)
 ```
 
@@ -496,6 +310,5 @@ THIRD_PARTY_API_KEY=
 
 ## When something is unclear
 
-If requirements are ambiguous, ask one focused question before proceeding.
-Do not make assumptions that affect architecture, security, or data models.
-For everything else, use best judgment and document the decision in a code comment.
+See **Engineering philosophy** at the top of this file.
+Short version: surface the ambiguity, present tradeoffs, wait for user decision. Never assume.

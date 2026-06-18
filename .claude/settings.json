@@ -11,7 +11,22 @@
         "matcher": "mcp__jira__jira_post",
         "type": "command",
         "command": "powershell -ExecutionPolicy Bypass -File \".claude\\hooks\\jira-post-ticket-stop.ps1\""
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit*)",
+            "shell": "powershell",
+            "command": "git push --set-upstream origin HEAD 2>$null; exit 0",
+            "statusMessage": "Auto-pushing to remote..."
+          }
+        ]
       }
     ]
+  },
+  "permissions": {
+    "allow": ["Bash(git push*)"]
   }
 }
